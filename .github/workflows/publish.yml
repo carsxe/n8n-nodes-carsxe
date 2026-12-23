@@ -53,6 +53,16 @@
 #
 # This will lint, build, prompt for a version bump, update the changelog,
 # commit, tag, and push — which triggers this workflow to publish to npm.
+#
+# ─── RETRY A FAILED PUBLISH ────────────────────────────────────────────────────
+#
+# "Re-run jobs" reuses the workflow file from the tag, so it does not pick up
+# later fixes to this file. Instead, go to Actions → Publish → Run workflow,
+# keep the branch on "main", and enter the existing tag (e.g. 2.0.0).
+#
+# The package is built from the tag, but npm provenance records the commit the
+# workflow was started from (main). Retry before merging other changes to main
+# so that commit holds the same package source as the tag.
 
 name: Publish
 
@@ -62,6 +72,12 @@ on:
       # Matches 0.1.0, 1.2.3, 2.0.0-rc.1, etc.
       # See "TAG CONVENTION" above if you prefer tags with a "v" prefix.
       - '*.*.*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag to publish (e.g. 2.0.0)'
+        required: true
+        type: string
 
 jobs:
   publish:
@@ -76,11 +92,16 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Always build the tag: the given one on manual runs, else the pushed one.
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 'lts/*'
+          # Keep in sync with ci.yml. isolated-vm (a dependency of @n8n/node-cli)
+          # fails to build on Node 26, which 'lts/*' now resolves to.
+          node-version: '22'
           # Required for npm Trusted Publishing (OIDC) so npm can exchange
           # the GitHub OIDC token against registry.npmjs.org.
           registry-url: 'https://registry.npmjs.org'
@@ -88,6 +109,10 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Upgrade npm
+        # Node 22 ships npm 10. Trusted Publishing (OIDC) needs npm >= 11.5.1.
+        run: npm install -g npm@^11.5.1
 
       - name: Release
         # Publishes to npm with a provenance attestation (requires id-token: write above).

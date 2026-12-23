@@ -30,7 +30,6 @@
 - **Safety Recalls** - Check manufacturer recalls by VIN or year/make/model ([Vehicle Recalls](https://carsxe.com/vehicle-recalls))
 - **Recalls Batch** - Submit, poll, and download bulk VIN recall checks ([Vehicle Recalls](https://carsxe.com/vehicle-recalls))
 - **YMM Options** - Populate year, make, model, and variant dropdowns
-- **Ownership** - Enterprise lookups by VIN, person, address, or ZIP
 - **Vehicle Images** - Fetch professional vehicle photos ([Vehicle Images](https://carsxe.com/vehicle-images))
 - **OBD Codes** - Decode diagnostic trouble codes
 - **OCR Recognition** - Extract VINs and plates from images
@@ -108,13 +107,6 @@ docker run -d \
 - **Get Status** - Poll batch progress by `batchId` ([Vehicle Recalls](https://carsxe.com/vehicle-recalls))
 - **Get Results** - Fetch completed results as JSON ([Vehicle Recalls](https://carsxe.com/vehicle-recalls))
 - **Download Results** - Download completed results as CSV ([Vehicle Recalls](https://carsxe.com/vehicle-recalls))
-
-### Ownership Operations (Enterprise)
-
-- **Get by VIN** - Registered owner(s) for a vehicle
-- **Get by Person** - Contact details from name + address
-- **Get by Address** - Residents at a street address
-- **Get by ZIP** - Paginated people search with optional filters
 
 ### Diagnostic Operations
 

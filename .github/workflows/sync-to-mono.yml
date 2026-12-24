@@ -71,6 +71,10 @@ jobs:
             carsxe/carsxe-php-package) name=php ;;
             carsxe/carsxe-claude-plugin) name=claude-plugin ;;
             carsxe/carsxe-codex-plugin) name=codex-plugin ;;
+            carsxe/carsxe-python-package) name=python ;;
+            carsxe/carsxe-ruby-package) name=ruby ;;
+            carsxe/carsxe-dotnet-package) name=dotnet ;;
+            carsxe/n8n-nodes-carsxe) name=n8n ;;
             *)
               echo "::error::No mono/integrations mapping for $GITHUB_REPOSITORY."
               exit 1

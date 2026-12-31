@@ -11,6 +11,39 @@ import {
 	IHttpRequestOptions,
 	GenericValue,
 } from 'n8n-workflow';
+import { watchlistGate, watchlistProperties } from './watchlist';
+
+// Accepts one value per line, comma-separated values, or an array from an expression
+const parseList = (value: unknown): string[] =>
+	(Array.isArray(value) ? value : String(value ?? '').split(/[\n,]+/))
+		.map((entry) => String(entry).trim())
+		.filter((entry) => entry.length > 0);
+
+// Expressions often give numbers as text, which the API does not accept in a JSON body.
+// Other text stays as it is: NaN would be sent as null.
+const parseNumber = (value: unknown): unknown =>
+	typeof value === 'string' && value.trim() && !Number.isNaN(Number(value)) ? Number(value) : value;
+
+// Leaves anything that is not an object as it is, so the API can name the bad vehicle by its index
+const normalizeVehicle = (vehicle: unknown): unknown => {
+	if (!vehicle || typeof vehicle !== 'object' || Array.isArray(vehicle)) return vehicle;
+	const result = { ...vehicle } as IDataObject;
+	for (const field of ['mileage', 'loan_term_months']) {
+		if (field in result) result[field] = parseNumber(result[field]) as number;
+	}
+	if (typeof result.zip === 'number') result.zip = String(result.zip);
+	return result;
+};
+
+// JSON fields give text when typed in, and the value itself from an expression
+const parseJsonField = (value: unknown): unknown => {
+	if (typeof value !== 'string') return value;
+	try {
+		return JSON.parse(value);
+	} catch {
+		return undefined;
+	}
+};
 
 export class CarsXe implements INodeType {
 	description: INodeTypeDescription = {
@@ -45,6 +78,10 @@ export class CarsXe implements INodeType {
 				noDataExpression: true,
 				options: [
 					{
+						name: 'Collateral Score Batch',
+						value: 'collateralBatch',
+					},
+					{
 						name: 'Diagnostic',
 						value: 'diagnostic',
 					},
@@ -57,6 +94,10 @@ export class CarsXe implements INodeType {
 						value: 'recallsBatch',
 					},
 					{
+						name: 'Recalls Campaign',
+						value: 'recallsCampaign',
+					},
+					{
 						name: 'Vehicle Data',
 						value: 'vehicle',
 					},
@@ -64,6 +105,7 @@ export class CarsXe implements INodeType {
 						name: 'VIN',
 						value: 'vin',
 					},
+					...(watchlistGate.enabled ? [{ name: 'VIN Watchlist', value: 'watchlist' }] : []),
 				],
 				default: 'vin',
 			},
@@ -99,10 +141,24 @@ export class CarsXe implements INodeType {
 						description: 'Estimate vehicle market value based on VIN',
 					},
 					{
+						name: 'Get Collateral Score',
+						value: 'collateralScore',
+						action: 'Get a collateral score',
+						description:
+							'Score the collateral risk of a vehicle for lenders. Billed in usage units. Available on request.',
+					},
+					{
 						name: 'Get International VIN Specs',
 						value: 'intVinDecoder',
 						action: 'Get international VIN specs',
 						description: 'Decode VIN with worldwide support',
+					},
+					{
+						name: 'Get Total Cost of Ownership',
+						value: 'tco',
+						action: 'Get total cost of ownership',
+						description:
+							'Project depreciation, energy, insurance, maintenance, and registration costs. Costs 25 credits. Available on request.',
 					},
 					{
 						name: 'Get Vehicle Safety Recalls',
@@ -161,10 +217,23 @@ export class CarsXe implements INodeType {
 				},
 				options: [
 					{
+						name: 'Classify Vehicle From Image',
+						value: 'vehicleClassify',
+						action: 'Classify a vehicle from image',
+						description: 'Get dimensions from a photo of one US license plate. Costs 9 credits.',
+					},
+					{
 						name: 'Get Safety Recalls by Year/Make/Model',
 						value: 'recallsYmm',
 						action: 'Get safety recalls by year make and model',
 						description: 'Get safety recall data by year, make, and model (no VIN required)',
+					},
+					{
+						name: 'Get Vehicle Dimensions',
+						value: 'vehicleDimensions',
+						action: 'Get vehicle dimensions',
+						description:
+							'Get measurements, parking category, and weight class. Costs 2 credits for a VIN or 7 for a plate.',
 					},
 					{
 						name: 'Get Vehicle Images',
@@ -257,6 +326,64 @@ export class CarsXe implements INodeType {
 				default: 'recallsBatchSubmit',
 			},
 
+			// ===== RECALLS CAMPAIGN OPERATIONS (Alphabetically sorted) =====
+			{
+				displayName: 'Operation',
+				name: 'operation',
+				type: 'options',
+				noDataExpression: true,
+				displayOptions: {
+					show: {
+						resource: ['recallsCampaign'],
+					},
+				},
+				options: [
+					{
+						name: 'Get Campaign',
+						value: 'recallsCampaign',
+						action: 'Get a recall campaign',
+						description: 'Look up a manufacturer recall campaign code. Costs 5 credits.',
+					},
+					{
+						name: 'Get Campaigns in Bulk',
+						value: 'recallsCampaignsBulk',
+						action: 'Get recall campaigns in bulk',
+						description:
+							'Look up 1 to 100 campaign codes for one make. Costs 5 credits per matched code.',
+					},
+				],
+				default: 'recallsCampaign',
+			},
+
+			// ===== COLLATERAL SCORE BATCH OPERATIONS (Alphabetically sorted) =====
+			{
+				displayName: 'Operation',
+				name: 'operation',
+				type: 'options',
+				noDataExpression: true,
+				displayOptions: {
+					show: {
+						resource: ['collateralBatch'],
+					},
+				},
+				options: [
+					{
+						name: 'Get Status',
+						value: 'collateralBatchStatus',
+						action: 'Get collateral score batch status',
+						description: 'Check batch progress, and get every result once it is completed',
+					},
+					{
+						name: 'Submit Batch',
+						value: 'collateralBatchSubmit',
+						action: 'Submit a collateral score batch',
+						description:
+							'Submit up to 500 vehicles for asynchronous scoring. Billed in usage units. Available on request.',
+					},
+				],
+				default: 'collateralBatchSubmit',
+			},
+
 			// ===== VIN PARAMETERS =====
 			{
 				displayName: 'VIN',
@@ -266,7 +393,16 @@ export class CarsXe implements INodeType {
 				displayOptions: {
 					show: {
 						resource: ['vin'],
-						operation: ['specs', 'intVinDecoder', 'history', 'lienTheft', 'marketValue', 'recalls'],
+						operation: [
+							'specs',
+							'intVinDecoder',
+							'history',
+							'lienTheft',
+							'marketValue',
+							'recalls',
+							'tco',
+							'collateralScore',
+						],
 					},
 				},
 				default: '',
@@ -343,6 +479,95 @@ export class CarsXe implements INodeType {
 						],
 						default: 'average',
 						description: 'Overall condition of the vehicle (optional)',
+					},
+				],
+			},
+			{
+				displayName: 'ZIP Code',
+				name: 'zip',
+				type: 'string',
+				required: true,
+				displayOptions: {
+					show: {
+						resource: ['vin'],
+						operation: ['tco', 'collateralScore'],
+					},
+				},
+				default: '',
+				placeholder: 'e.g. 20878',
+				description: '5-digit US ZIP code',
+			},
+			{
+				displayName: 'Annual Miles',
+				name: 'annualMiles',
+				type: 'number',
+				required: true,
+				displayOptions: {
+					show: {
+						resource: ['vin'],
+						operation: ['tco'],
+					},
+				},
+				default: '',
+				placeholder: 'e.g. 12000',
+				description: 'Miles driven per year',
+			},
+			{
+				displayName: 'Mileage',
+				name: 'mileage',
+				type: 'number',
+				required: true,
+				displayOptions: {
+					show: {
+						resource: ['vin'],
+						operation: ['collateralScore'],
+					},
+				},
+				default: '',
+				placeholder: 'e.g. 42000',
+				description: 'Current odometer reading in miles',
+			},
+			{
+				displayName: 'Additional Options',
+				name: 'additionalOptions',
+				type: 'collection',
+				placeholder: 'Add Option',
+				default: {},
+				displayOptions: {
+					show: {
+						resource: ['vin'],
+						operation: ['tco'],
+					},
+				},
+				options: [
+					{
+						displayName: 'Years',
+						name: 'years',
+						type: 'number',
+						default: 5,
+						description: 'Years to project, 1 to 30',
+					},
+				],
+			},
+			{
+				displayName: 'Additional Options',
+				name: 'additionalOptions',
+				type: 'collection',
+				placeholder: 'Add Option',
+				default: {},
+				displayOptions: {
+					show: {
+						resource: ['vin'],
+						operation: ['collateralScore'],
+					},
+				},
+				options: [
+					{
+						displayName: 'Loan Term Months',
+						name: 'loanTermMonths',
+						type: 'number',
+						default: 48,
+						description: 'Loan term, 1 to 96 months. Adds a forecast at loan maturity.',
 					},
 				],
 			},
@@ -668,6 +893,153 @@ export class CarsXe implements INodeType {
 					},
 				],
 			},
+			{
+				displayName: 'Look Up By',
+				name: 'lookupBy',
+				type: 'options',
+				required: true,
+				options: [
+					{ name: 'US License Plate', value: 'plate' },
+					{ name: 'VIN', value: 'vin' },
+					{ name: 'Year/Make/Model/Trim', value: 'ymmt' },
+				],
+				displayOptions: {
+					show: {
+						resource: ['vehicle'],
+						operation: ['vehicleDimensions'],
+					},
+				},
+				default: 'vin',
+				description: 'How to identify the vehicle',
+			},
+			{
+				displayName: 'VIN',
+				name: 'vin',
+				type: 'string',
+				required: true,
+				displayOptions: {
+					show: {
+						resource: ['vehicle'],
+						operation: ['vehicleDimensions'],
+						lookupBy: ['vin'],
+					},
+				},
+				default: '',
+				placeholder: 'e.g. WBAFR7C57CC811956',
+				description: 'Vehicle Identification Number (17 characters)',
+			},
+			{
+				displayName: 'License Plate',
+				name: 'plate',
+				type: 'string',
+				required: true,
+				displayOptions: {
+					show: {
+						resource: ['vehicle'],
+						operation: ['vehicleDimensions'],
+						lookupBy: ['plate'],
+					},
+				},
+				default: '',
+				placeholder: 'e.g. 7XER187',
+				description: 'US license plate number',
+			},
+			{
+				displayName: 'State',
+				name: 'state',
+				type: 'string',
+				required: true,
+				displayOptions: {
+					show: {
+						resource: ['vehicle'],
+						operation: ['vehicleDimensions'],
+						lookupBy: ['plate'],
+					},
+				},
+				default: '',
+				placeholder: 'e.g. CA',
+				description: 'US state code',
+			},
+			{
+				displayName: 'Year',
+				name: 'year',
+				type: 'string',
+				required: true,
+				displayOptions: {
+					show: {
+						resource: ['vehicle'],
+						operation: ['vehicleDimensions'],
+						lookupBy: ['ymmt'],
+					},
+				},
+				default: '',
+				placeholder: 'e.g. 2023',
+				description: 'Vehicle year',
+			},
+			{
+				displayName: 'Make',
+				name: 'make',
+				type: 'string',
+				required: true,
+				displayOptions: {
+					show: {
+						resource: ['vehicle'],
+						operation: ['vehicleDimensions'],
+						lookupBy: ['ymmt'],
+					},
+				},
+				default: '',
+				placeholder: 'e.g. Toyota',
+				description: 'Vehicle make',
+			},
+			{
+				displayName: 'Model',
+				name: 'model',
+				type: 'string',
+				required: true,
+				displayOptions: {
+					show: {
+						resource: ['vehicle'],
+						operation: ['vehicleDimensions'],
+						lookupBy: ['ymmt'],
+					},
+				},
+				default: '',
+				placeholder: 'e.g. Camry',
+				description: 'Vehicle model',
+			},
+			{
+				displayName: 'Trim',
+				name: 'trim',
+				type: 'string',
+				required: true,
+				displayOptions: {
+					show: {
+						resource: ['vehicle'],
+						operation: ['vehicleDimensions'],
+						lookupBy: ['ymmt'],
+					},
+				},
+				default: '',
+				placeholder: 'e.g. LE',
+				description:
+					'Vehicle trim level. If it matches several styles, the error lists the exact trims to retry with.',
+			},
+			{
+				displayName: 'Upload URL',
+				name: 'uploadUrl',
+				type: 'string',
+				required: true,
+				displayOptions: {
+					show: {
+						resource: ['vehicle'],
+						operation: ['vehicleClassify'],
+					},
+				},
+				default: '',
+				placeholder: 'e.g. https://example.com/us-plate.jpg',
+				description: 'Public URL of an image that shows exactly one US license plate',
+			},
 
 			// ===== RECALLS BATCH PARAMETERS =====
 			{
@@ -746,6 +1118,112 @@ export class CarsXe implements INodeType {
 				description: 'Batch ID returned by Submit Batch',
 			},
 
+			// ===== RECALLS CAMPAIGN PARAMETERS =====
+			{
+				displayName: 'Make',
+				name: 'make',
+				type: 'string',
+				required: true,
+				displayOptions: {
+					show: {
+						resource: ['recallsCampaign'],
+						operation: ['recallsCampaign', 'recallsCampaignsBulk'],
+					},
+				},
+				default: '',
+				placeholder: 'e.g. Volkswagen',
+				description: 'Vehicle make',
+			},
+			{
+				displayName: 'Campaign Code',
+				name: 'code',
+				type: 'string',
+				required: true,
+				displayOptions: {
+					show: {
+						resource: ['recallsCampaign'],
+						operation: ['recallsCampaign'],
+					},
+				},
+				default: '',
+				placeholder: 'e.g. 37M2',
+				description: 'Manufacturer recall campaign code',
+			},
+			{
+				displayName: 'Campaign Codes',
+				name: 'codes',
+				type: 'string',
+				required: true,
+				typeOptions: {
+					rows: 5,
+				},
+				displayOptions: {
+					show: {
+						resource: ['recallsCampaign'],
+						operation: ['recallsCampaignsBulk'],
+					},
+				},
+				default: '',
+				placeholder: 'e.g. 37M2, 24TT',
+				description: '1 to 100 campaign codes (one per line or comma-separated)',
+			},
+
+			// ===== COLLATERAL SCORE BATCH PARAMETERS =====
+			{
+				displayName: 'Vehicles',
+				name: 'vehicles',
+				type: 'json',
+				required: true,
+				displayOptions: {
+					show: {
+						resource: ['collateralBatch'],
+						operation: ['collateralBatchSubmit'],
+					},
+				},
+				default:
+					'[\n  { "vin": "3TMKB5FNXRM012539", "mileage": 42000, "zip": "20878", "loan_term_months": 48 }\n]',
+				description:
+					'JSON array of 1 to 500 vehicles. Each needs vin, mileage, and zip, and can have loan_term_months.',
+			},
+			{
+				displayName: 'Additional Options',
+				name: 'additionalOptions',
+				type: 'collection',
+				placeholder: 'Add Option',
+				default: {},
+				displayOptions: {
+					show: {
+						resource: ['collateralBatch'],
+						operation: ['collateralBatchSubmit'],
+					},
+				},
+				options: [
+					{
+						displayName: 'Webhook URL',
+						name: 'webhookUrl',
+						type: 'string',
+						default: '',
+						placeholder: 'e.g. https://your-server.com/webhook',
+						description: 'HTTPS URL to notify when the batch finishes',
+					},
+				],
+			},
+			{
+				displayName: 'Batch ID',
+				name: 'batchId',
+				type: 'string',
+				required: true,
+				displayOptions: {
+					show: {
+						resource: ['collateralBatch'],
+						operation: ['collateralBatchStatus'],
+					},
+				},
+				default: '',
+				placeholder: 'e.g. 8k2Yw1QeR4tTnVb7XcZa',
+				description: 'Batch ID returned by Submit Batch',
+			},
+
 			// ===== DIAGNOSTIC PARAMETERS =====
 			{
 				displayName: 'OBD Code',
@@ -777,6 +1255,7 @@ export class CarsXe implements INodeType {
 				placeholder: 'e.g. https://api.carsxe.com/img/apis/plate_recognition.JPG',
 				description: 'URL of the VIN image to extract text from',
 			},
+			...(watchlistGate.enabled ? watchlistProperties : []),
 		],
 	};
 
@@ -790,12 +1269,19 @@ export class CarsXe implements INodeType {
 				const operation = this.getNodeParameter('operation', i) as string;
 
 				let endpoint = '';
-				let method: 'GET' | 'POST' = 'GET';
+				let method: 'GET' | 'POST' | 'DELETE' = 'GET';
 				let parseJson = true;
 				const qs: IDataObject = {
 					source: 'n8n',
 				};
 				let body: IDataObject | undefined;
+
+				// The resource is hidden, but a hand-edited workflow could still name its operations
+				if (operation.startsWith('watchlist') && !watchlistGate.enabled) {
+					throw new NodeOperationError(this.getNode(), 'VIN Watchlist is not available yet', {
+						itemIndex: i,
+					});
+				}
 
 				// Build endpoint and query parameters based on operation
 				switch (operation) {
@@ -955,11 +1441,7 @@ export class CarsXe implements INodeType {
 					case 'recallsBatchSubmit': {
 						method = 'POST';
 						endpoint = '/v1/recalls-batch/submit';
-						const vinsRaw = this.getNodeParameter('vins', i, '') as string;
-						const vins = vinsRaw
-							.split(/[\n,]+/)
-							.map((vin) => vin.trim())
-							.filter((vin) => vin.length > 0);
+						const vins = parseList(this.getNodeParameter('vins', i, ''));
 						const additionalOptions = this.getNodeParameter(
 							'additionalOptions',
 							i,
@@ -996,6 +1478,198 @@ export class CarsXe implements INodeType {
 						endpoint = '/v1/recalls-batch/download';
 						qs.batchId = this.getNodeParameter('batchId', i) as string;
 						parseJson = false;
+						break;
+					}
+
+					case 'recallsCampaign': {
+						endpoint = '/v1/recalls-campaigns';
+						qs.make = this.getNodeParameter('make', i) as string;
+						qs.code = this.getNodeParameter('code', i) as string;
+						break;
+					}
+
+					case 'recallsCampaignsBulk': {
+						method = 'POST';
+						endpoint = '/v1/recalls-campaigns/bulk';
+						body = {
+							make: this.getNodeParameter('make', i) as string,
+							codes: parseList(this.getNodeParameter('codes', i)),
+						};
+						break;
+					}
+
+					case 'vehicleDimensions': {
+						endpoint = '/v1/vehicle/dimensions';
+						const lookupBy = this.getNodeParameter('lookupBy', i) as string;
+						// The API accepts exactly one way to identify the vehicle
+						if (lookupBy === 'plate') {
+							qs.plate = this.getNodeParameter('plate', i) as string;
+							qs.state = this.getNodeParameter('state', i) as string;
+						} else if (lookupBy === 'ymmt') {
+							qs.year = this.getNodeParameter('year', i) as string;
+							qs.make = this.getNodeParameter('make', i) as string;
+							qs.model = this.getNodeParameter('model', i) as string;
+							qs.trim = this.getNodeParameter('trim', i) as string;
+						} else {
+							qs.vin = this.getNodeParameter('vin', i) as string;
+						}
+						break;
+					}
+
+					case 'vehicleClassify': {
+						method = 'POST';
+						endpoint = '/v1/vehicle/classify';
+						const uploadUrl = this.getNodeParameter('uploadUrl', i) as string;
+						body = { upload_url: uploadUrl };
+						break;
+					}
+
+					case 'tco': {
+						endpoint = '/v1/vehicle/tco';
+						qs.vin = this.getNodeParameter('vin', i) as string;
+						qs.zip = this.getNodeParameter('zip', i) as string;
+						qs.annual_miles = this.getNodeParameter('annualMiles', i) as number;
+
+						const additionalOptions = this.getNodeParameter(
+							'additionalOptions',
+							i,
+							{},
+						) as IDataObject;
+						if (additionalOptions.years) qs.years = additionalOptions.years;
+						break;
+					}
+
+					case 'collateralScore': {
+						method = 'POST';
+						endpoint = '/v1/vehicle/collateral-score';
+						const vehicle: IDataObject = {
+							vin: this.getNodeParameter('vin', i) as string,
+							mileage: this.getNodeParameter('mileage', i) as number,
+							zip: this.getNodeParameter('zip', i) as string,
+						};
+
+						const additionalOptions = this.getNodeParameter(
+							'additionalOptions',
+							i,
+							{},
+						) as IDataObject;
+						if (additionalOptions.loanTermMonths)
+							vehicle.loan_term_months = additionalOptions.loanTermMonths;
+						body = normalizeVehicle(vehicle) as IDataObject;
+						break;
+					}
+
+					case 'collateralBatchSubmit': {
+						method = 'POST';
+						endpoint = '/v1/vehicle/collateral-score/batch';
+						const vehicles = parseJsonField(this.getNodeParameter('vehicles', i));
+						if (!Array.isArray(vehicles) || !vehicles.length) {
+							throw new NodeOperationError(
+								this.getNode(),
+								'Vehicles must be a JSON array with at least one vehicle',
+								{ itemIndex: i },
+							);
+						}
+						body = { vehicles: vehicles.map(normalizeVehicle) as IDataObject[] };
+
+						const additionalOptions = this.getNodeParameter(
+							'additionalOptions',
+							i,
+							{},
+						) as IDataObject;
+						if (additionalOptions.webhookUrl) body.webhook_url = additionalOptions.webhookUrl;
+						break;
+					}
+
+					case 'collateralBatchStatus': {
+						endpoint = '/v1/vehicle/collateral-score/batch';
+						qs.batch_id = this.getNodeParameter('batchId', i) as string;
+						break;
+					}
+
+					case 'watchlistList': {
+						endpoint = '/v1/watchlist';
+						const additionalOptions = this.getNodeParameter(
+							'additionalOptions',
+							i,
+							{},
+						) as IDataObject;
+						if (additionalOptions.limit) qs.limit = additionalOptions.limit;
+						if (additionalOptions.cursor) qs.cursor = additionalOptions.cursor;
+						break;
+					}
+
+					case 'watchlistEvents': {
+						endpoint = '/v1/watchlist/events';
+						const additionalOptions = this.getNodeParameter(
+							'additionalOptions',
+							i,
+							{},
+						) as IDataObject;
+						if (additionalOptions.limit) qs.limit = additionalOptions.limit;
+						if (additionalOptions.cursor) qs.cursor = additionalOptions.cursor;
+						break;
+					}
+
+					case 'watchlistDashboard': {
+						endpoint = '/v1/watchlist/dashboard';
+						break;
+					}
+
+					case 'watchlistRegister': {
+						method = 'POST';
+						endpoint = '/v1/watchlist/register';
+						body = {
+							vins: parseList(this.getNodeParameter('vins', i)),
+							events: this.getNodeParameter('events', i) as string[],
+							webhook_url: this.getNodeParameter('webhookUrl', i) as string,
+						};
+
+						const additionalOptions = this.getNodeParameter(
+							'additionalOptions',
+							i,
+							{},
+						) as IDataObject;
+						if (additionalOptions.metadata !== undefined) {
+							const metadata = parseJsonField(additionalOptions.metadata);
+							if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) {
+								throw new NodeOperationError(this.getNode(), 'Metadata must be a JSON object', {
+									itemIndex: i,
+								});
+							}
+							body.metadata = metadata as IDataObject;
+						}
+						const valueAlert: IDataObject = {};
+						if (additionalOptions.intervalDays)
+							valueAlert.interval_days = parseNumber(additionalOptions.intervalDays) as number;
+						if (additionalOptions.thresholdPercent)
+							valueAlert.threshold_percent = parseNumber(
+								additionalOptions.thresholdPercent,
+							) as number;
+						if (additionalOptions.comparisonDays)
+							valueAlert.comparison_days = parseNumber(additionalOptions.comparisonDays) as number;
+						if (Object.keys(valueAlert).length) body.value_alert = valueAlert;
+						break;
+					}
+
+					case 'watchlistTest': {
+						method = 'POST';
+						endpoint = '/v1/watchlist/test';
+						body = { vin: this.getNodeParameter('vin', i) as string };
+						break;
+					}
+
+					case 'watchlistUnregister': {
+						method = 'DELETE';
+						endpoint = '/v1/watchlist/unregister';
+						if (this.getNodeParameter('confirmUnregister', i, false) !== true) {
+							throw new NodeOperationError(
+								this.getNode(),
+								'Turn on Confirm Removal to permanently remove these VINs. Nothing was removed.',
+								{ itemIndex: i },
+							);
+						}
+						body = { vins: parseList(this.getNodeParameter('vins', i)) };
 						break;
 					}
 

@@ -29,6 +29,10 @@
 - **Market Values** - Real-time vehicle valuations with optional state, mileage, and condition adjustments ([Vehicle Market Value](https://carsxe.com/vehicle-market-value))
 - **Safety Recalls** - Check manufacturer recalls by VIN or year/make/model ([Vehicle Recalls](https://carsxe.com/vehicle-recalls))
 - **Recalls Batch** - Submit, poll, and download bulk VIN recall checks ([Vehicle Recalls](https://carsxe.com/vehicle-recalls))
+- **Recall Campaigns** - Look up manufacturer campaign codes, one at a time or in bulk ([Vehicle Recalls](https://carsxe.com/vehicle-recalls))
+- **Total Cost of Ownership** - Project depreciation, energy, insurance, maintenance, and registration costs
+- **Collateral Score** - Score collateral risk for lenders, for one vehicle or a batch
+- **Vehicle Dimensions** - Measurements, parking category, and weight class by VIN, plate, YMMT, or plate photo
 - **YMM Options** - Populate year, make, model, and variant dropdowns
 - **Vehicle Images** - Fetch professional vehicle photos ([Vehicle Images](https://carsxe.com/vehicle-images))
 - **OBD Codes** - Decode diagnostic trouble codes
@@ -88,6 +92,8 @@ docker run -d \
 - **Get History Report** - Ownership & accident history ([Vehicle History](https://carsxe.com/vehicle-history))
 - **Get Market Value** - Current market valuation (optional: state, mileage, condition) ([Vehicle Market Value](https://carsxe.com/vehicle-market-value))
 - **Get Safety Recalls** - Manufacturer recalls ([Vehicle Recalls](https://carsxe.com/vehicle-recalls))
+- **Get Total Cost of Ownership** - Projected costs by VIN, ZIP code, and annual miles (optional: years). 25 credits. Available on request
+- **Get Collateral Score** - Collateral risk by VIN, mileage, and ZIP code (optional: loan term). Billed in usage units. Available on request
 
 ### License Plate Operations
 
@@ -100,6 +106,8 @@ docker run -d \
 - **Query by Year/Make/Model** - Search by attributes
 - **Get Safety Recalls by Year/Make/Model** - Recalls without a VIN ([Vehicle Recalls](https://carsxe.com/vehicle-recalls))
 - **Get YMM Options** - Years, makes, models, trims, or variants
+- **Get Vehicle Dimensions** - Look up by VIN (2 credits), US plate and state (7 credits), or year, make, model, and trim
+- **Classify Vehicle From Image** - Dimensions from a photo of one US license plate. 9 credits
 
 ### Recalls Batch Operations
 
@@ -107,6 +115,16 @@ docker run -d \
 - **Get Status** - Poll batch progress by `batchId` ([Vehicle Recalls](https://carsxe.com/vehicle-recalls))
 - **Get Results** - Fetch completed results as JSON ([Vehicle Recalls](https://carsxe.com/vehicle-recalls))
 - **Download Results** - Download completed results as CSV ([Vehicle Recalls](https://carsxe.com/vehicle-recalls))
+
+### Recalls Campaign Operations
+
+- **Get Campaign** - The recall behind a make and campaign code. 5 credits
+- **Get Campaigns in Bulk** - 1 to 100 codes for one make. 5 credits per matched code. Codes without a match and duplicates are free
+
+### Collateral Score Batch Operations
+
+- **Submit Batch** - Queue up to 500 vehicles as a JSON array (optional: webhook URL). Billed in usage units. Available on request
+- **Get Status** - Poll batch progress by `batch_id`. Includes the results once the batch is completed
 
 ### Diagnostic Operations
 
@@ -176,6 +194,23 @@ Year: 2019 (in Additional Options)
       "url": "https://cdn.carsxe.com/..."
     }
   ]
+}
+```
+
+### Example 4: Score a Batch of Vehicles
+
+```javascript
+// Configuration
+Resource: Collateral Score Batch
+Operation: Submit Batch
+Vehicles: [{ "vin": "3TMKB5FNXRM012539", "mileage": 42000, "zip": "20878", "loan_term_months": 48 }]
+
+// Response
+{
+  "success": true,
+  "batch_id": "8k2Yw1QeR4tTnVb7XcZa",
+  "status": "processing",
+  "total": 1
 }
 ```
 

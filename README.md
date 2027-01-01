@@ -25,7 +25,7 @@
 
 - **VIN Decoding** - Decode US & International VINs with full specifications ([Vehicle Specifications](https://carsxe.com/vehicle-specifications), [International VIN Decoder](https://carsxe.com/international-vin-decoder))
 - **License Plate Lookup** - Multi-country plate decoder (US, CA, AU, UK, PK) ([Vehicle Plate Decoder](https://carsxe.com/vehicle-plate-decoder))
-- **Vehicle History** - Ownership records and accident history ([Vehicle History](https://carsxe.com/vehicle-history))
+- **Vehicle History** - Title records and accident history ([Vehicle History](https://carsxe.com/vehicle-history))
 - **Market Values** - Real-time vehicle valuations with optional state, mileage, and condition adjustments ([Vehicle Market Value](https://carsxe.com/vehicle-market-value))
 - **Safety Recalls** - Check manufacturer recalls by VIN or year/make/model ([Vehicle Recalls](https://carsxe.com/vehicle-recalls))
 - **Recalls Batch** - Submit, poll, and download bulk VIN recall checks ([Vehicle Recalls](https://carsxe.com/vehicle-recalls))
@@ -89,7 +89,7 @@ docker run -d \
 
 - **Decode VIN** - Full vehicle specifications ([Vehicle Specifications](https://carsxe.com/vehicle-specifications))
 - **Decode International VIN** - Worldwide VIN support ([International VIN Decoder](https://carsxe.com/international-vin-decoder))
-- **Get History Report** - Ownership & accident history ([Vehicle History](https://carsxe.com/vehicle-history))
+- **Get History Report** - Title & accident history ([Vehicle History](https://carsxe.com/vehicle-history))
 - **Get Market Value** - Current market valuation (optional: state, mileage, condition) ([Vehicle Market Value](https://carsxe.com/vehicle-market-value))
 - **Get Safety Recalls** - Manufacturer recalls ([Vehicle Recalls](https://carsxe.com/vehicle-recalls))
 - **Get Total Cost of Ownership** - Projected costs by VIN, ZIP code, and annual miles (optional: years). 25 credits. Available on request
